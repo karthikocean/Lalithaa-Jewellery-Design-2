@@ -55,6 +55,8 @@ export interface DiamondCollectionProduct {
   modelImage: string;
   modelVideo?: string;
   modelUrl?: string;
+  /** Optional 3D GLB used specifically for realistic 3D Virtual Try-On */
+  tryOnModelUrl?: string;
   /** True when product should present the interactive 3D GLB viewer tab by default */
   enable3D?: boolean;
   /** Ordered multi-angle frame URLs for real photography 360° rotation */
@@ -85,26 +87,26 @@ export const METAL_CATALOG: Record<MetalOptionId, MetalOption> = {
   'white-gold': {
     id: 'white-gold',
     label: '18K White Gold',
-    swatchHex: '#E8E4DC',
-    metalColor: '#EAE6DF',
+    swatchHex: '#ECE9E2',
+    metalColor: '#F2EFE9',
   },
   'yellow-gold': {
     id: 'yellow-gold',
     label: '18K Yellow Gold',
-    swatchHex: '#D8B165',
-    metalColor: '#DFB664',
+    swatchHex: '#D6A647',
+    metalColor: '#E6B752',
   },
   'rose-gold': {
     id: 'rose-gold',
     label: '18K Rose Gold',
-    swatchHex: '#DDA593',
-    metalColor: '#E1A492',
+    swatchHex: '#D68D75',
+    metalColor: '#E1967E',
   },
   platinum: {
     id: 'platinum',
     label: 'Platinum 950',
-    swatchHex: '#D5DBE0',
-    metalColor: '#DDE2E6',
+    swatchHex: '#D6DCE3',
+    metalColor: '#E4E9EF',
   },
 };
 
@@ -289,6 +291,7 @@ export const DIAMOND_COLLECTION_PRODUCTS: DiamondCollectionProduct[] = [
       'Inspect all 86 studio-captured angles in full 360° rotation to appreciate the triple-tier pavé alignment and sculpted under-gallery.',
     image: '/assets/products-1/product-01-360/frame-22.jpg',
     modelImage: '/assets/collection/model-eternity-ring.jpg',
+    tryOnModelUrl: '/assets/products-3d/rose-gold-diamond-ring.glb',
     rotationFrames: PRODUCT_01_360_FRAMES,
     defaultMetalId: 'rose-gold',
     availableMetals: [

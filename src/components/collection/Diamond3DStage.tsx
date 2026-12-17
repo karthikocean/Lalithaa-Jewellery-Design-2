@@ -15,6 +15,12 @@ import {
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  createEnhancedTexturedJewelMaterial,
+  createRealisticEmeraldMaterial,
+  createRealisticMetalMaterial,
+  createRealisticPearlMaterial,
+} from '../../utils/jewelleryMaterials';
 
 export type StudioCameraPreset = 'front' | 'side' | 'rear' | 'top';
 
@@ -94,11 +100,9 @@ const LoadedJewelMeshes: React.FC<{
         );
 
         if (hasTexture && origMat) {
-          const tuned = origMat.clone();
-          if ('envMapIntensity' in tuned) {
-            (tuned as THREE.MeshStandardMaterial).envMapIntensity = 2.0;
-          }
-          tuned.needsUpdate = true;
+          const tuned = createEnhancedTexturedJewelMaterial(origMat, '#E6B752', {
+            envMapIntensity: 2.35,
+          });
           extracted.push({
             geometry: m.geometry,
             matrix: m.matrixWorld.clone(),
@@ -140,44 +144,31 @@ const LoadedJewelMeshes: React.FC<{
     };
   }, [scene]);
 
+  useEffect(() => {
+    for (const item of meshes) {
+      if (item.kind === 'textured' && item.texturedMaterial) {
+        const uniform = item.texturedMaterial.userData.uTargetMetalColor as
+          | { value: THREE.Color }
+          | undefined;
+        if (uniform) {
+          uniform.value.set(metalColor);
+        }
+      }
+    }
+  }, [meshes, metalColor]);
+
   const metalMaterial = useMemo(
-    () =>
-      new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color(metalColor),
-        metalness: 1.0,
-        roughness: 0.14,
-        clearcoat: 0.35,
-        clearcoatRoughness: 0.08,
-        envMapIntensity: 1.95,
-      }),
+    () => createRealisticMetalMaterial(metalColor),
     [metalColor]
   );
 
   const emeraldMaterial = useMemo(
-    () =>
-      new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color('#0c7b48'),
-        metalness: 0.0,
-        roughness: 0.04,
-        transmission: 0.8,
-        ior: 1.58,
-        thickness: 0.45,
-        clearcoat: 1.0,
-        envMapIntensity: 2.2,
-      }),
+    () => createRealisticEmeraldMaterial(false),
     []
   );
 
   const pearlMaterial = useMemo(
-    () =>
-      new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color('#FBF4E9'),
-        metalness: 0.06,
-        roughness: 0.16,
-        clearcoat: 0.85,
-        iridescence: 0.65,
-        envMapIntensity: 1.45,
-      }),
+    () => createRealisticPearlMaterial(),
     []
   );
 
@@ -385,10 +376,10 @@ export const Diamond3DStage: React.FC<Diamond3DStageProps> = ({
           }}
         >
           <color attach="background" args={['#FAF5EB']} />
-          <ambientLight intensity={0.95} />
-          <directionalLight position={[4, 6, 5]} intensity={2.2} color="#fffcf5" />
-          <directionalLight position={[-4, 3, -4]} intensity={1.5} color="#f8ebd2" />
-          <directionalLight position={[0, -3, 4]} intensity={1.0} color="#fff9ee" />
+          <ambientLight intensity={0.42} />
+          <directionalLight position={[4, 6, 5]} intensity={2.45} color="#fffcf5" />
+          <directionalLight position={[-4, 3, -4]} intensity={1.65} color="#f8ebd2" />
+          <directionalLight position={[0, -3, 4]} intensity={1.1} color="#fff9ee" />
 
           {/* Self-contained warm studio HDRI dome (standard mesh sphere avoids black reflections) */}
           <Environment resolution={128} frames={1}>

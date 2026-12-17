@@ -284,7 +284,7 @@ export const DiamondProductViewer: React.FC<DiamondProductViewerProps> = ({
                   </div>
                 }
               >
-                <LazyMediaPipeTryOnStage product={product} />
+                <LazyMediaPipeTryOnStage product={product} selectedMetal={selectedMetal} />
               </Suspense>
             </motion.div>
           )}

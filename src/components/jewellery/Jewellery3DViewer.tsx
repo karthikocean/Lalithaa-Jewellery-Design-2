@@ -12,6 +12,11 @@ import {
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  createEnhancedTexturedJewelMaterial,
+  createRealisticDiamondMaterial,
+  createRealisticMetalMaterial,
+} from '../../utils/jewelleryMaterials';
 
 export type CameraPreset = 'front' | 'side' | 'back' | 'top';
 
@@ -52,13 +57,11 @@ const LoadedJewelleryModel: React.FC<{
         const hasTexture = Boolean(
           origMat && 'map' in origMat && (origMat as THREE.MeshStandardMaterial).map
         );
+        const targetMetalHex = accentTone === 'yellow-gold' ? '#E6B752' : '#F2EFE9';
         if (hasTexture && origMat) {
-          const tuned = origMat.clone();
-          if ('envMapIntensity' in tuned) {
-            (tuned as THREE.MeshStandardMaterial).envMapIntensity = 2.0;
-          }
-          tuned.needsUpdate = true;
-          mesh.material = tuned;
+          mesh.material = createEnhancedTexturedJewelMaterial(origMat, targetMetalHex, {
+            envMapIntensity: 2.35,
+          });
           return;
         }
 
@@ -69,27 +72,9 @@ const LoadedJewelleryModel: React.FC<{
         const lowerName = `${mesh.name} ${matName}`.toLowerCase();
 
         if (lowerName.includes('diamond') || lowerName.includes('gem') || lowerName.includes('stone')) {
-          mesh.material = new THREE.MeshPhysicalMaterial({
-            color: new THREE.Color('#ffffff'),
-            metalness: 0.0,
-            roughness: 0.02,
-            transmission: 0.92,
-            ior: 2.417,
-            thickness: 0.45,
-            reflectivity: 1.0,
-            clearcoat: 1.0,
-            clearcoatRoughness: 0.02,
-            envMapIntensity: 2.4,
-          });
+          mesh.material = createRealisticDiamondMaterial(false);
         } else if (lowerName.includes('gold') || lowerName.includes('metal') || lowerName.includes('band')) {
-          mesh.material = new THREE.MeshPhysicalMaterial({
-            color: new THREE.Color(accentTone === 'yellow-gold' ? '#E4B862' : '#EAE6DF'),
-            metalness: 1.0,
-            roughness: 0.14,
-            clearcoat: 0.35,
-            clearcoatRoughness: 0.1,
-            envMapIntensity: 1.8,
-          });
+          mesh.material = createRealisticMetalMaterial(targetMetalHex);
         }
       }
     });
@@ -206,9 +191,9 @@ export const Jewellery3DViewer: React.FC<Jewellery3DViewerProps> = ({
           toneMappingExposure: 1.25,
         }}
       >
-        <ambientLight intensity={0.95} />
-        <directionalLight position={[4, 6, 5]} intensity={2.1} />
-        <directionalLight position={[-4, 3, -4]} intensity={1.4} color="#fff4dc" />
+        <ambientLight intensity={0.42} />
+        <directionalLight position={[4, 6, 5]} intensity={2.4} />
+        <directionalLight position={[-4, 3, -4]} intensity={1.6} color="#fff4dc" />
 
         <Suspense fallback={null}>
           <Environment resolution={128} frames={1}>
