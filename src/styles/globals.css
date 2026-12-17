@@ -1,0 +1,219 @@
+@import "tailwindcss";
+
+:root {
+  --color-burgundy: #800D2B;
+  --color-deep-maroon: #65051F;
+  --color-dark-wine: #490619;
+  --color-ivory: #FAF3E8;
+  --color-cream: #F5ECE0;
+  --color-gold: #C49A55;
+  --color-gold-light: #DFC085;
+  --color-rose: #C97B8D;
+  --color-ink: #211817;
+  --color-ink-muted: #5A4A46;
+
+  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-serif-italic: 'Playfair Display', Georgia, serif;
+  --font-script: 'Great Vibes', cursive;
+  --font-body: 'Poppins', system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    max-width: 100%;
+    overflow-x: clip;
+    background-color: var(--color-ivory);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    max-width: 100%;
+    overflow-x: clip;
+    background-color: var(--color-ivory);
+    background-image: url('/assets/textures/cream-texture.png');
+    background-size: 640px 640px;
+    background-repeat: repeat;
+    color: var(--color-ink);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-serif-italic {
+  font-family: var(--font-serif-italic);
+}
+
+.font-script {
+  font-family: var(--font-script);
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+.paper-surface {
+  background-color: #FAF3E8;
+  background-image:
+    radial-gradient(ellipse 80% 70% at 50% 45%, rgba(255, 251, 245, 0.55) 0%, rgba(244, 232, 217, 0.4) 100%),
+    url('/assets/textures/cream-texture.png');
+  background-size: 100% 100%, 580px 580px;
+  background-repeat: no-repeat, repeat;
+}
+
+.paper-surface-alt {
+  background-color: #F5ECE0;
+  background-image:
+    radial-gradient(ellipse 85% 75% at 50% 50%, rgba(252, 246, 238, 0.45) 0%, rgba(241, 227, 210, 0.45) 100%),
+    url('/assets/textures/cream-texture.png');
+  background-size: 100% 100%, 580px 580px;
+  background-repeat: no-repeat, repeat;
+}
+
+.btn-burgundy {
+  background: linear-gradient(135deg, #8B1032 0%, #65051F 55%, #490619 100%);
+  color: #FFF9F0;
+  border: 1px solid rgba(196, 154, 85, 0.45);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, background 0.28s ease;
+}
+
+.btn-burgundy:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px -6px rgba(101, 5, 31, 0.42);
+  background: linear-gradient(135deg, #981539 0%, #720825 55%, #52071D 100%);
+}
+
+.btn-burgundy:active {
+  transform: translateY(0);
+}
+
+.gold-rule {
+  height: 1px;
+  background: linear-gradient(90deg, rgba(196, 154, 85, 0.15), #C49A55, rgba(196, 154, 85, 0.15));
+}
+
+.nav-link-underline {
+  position: relative;
+}
+
+.nav-link-underline::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -4px;
+  width: 100%;
+  height: 1.5px;
+  background: linear-gradient(90deg, #800D2B, #C49A55);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-link-underline:hover::after,
+.nav-link-underline[data-active='true']::after {
+  transform: scaleX(1);
+}
+
+.luxury-input {
+  background-color: rgba(255, 252, 246, 0.9);
+  border: 1px solid rgba(196, 154, 85, 0.65);
+  color: var(--color-ink);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
+}
+
+.luxury-input::placeholder {
+  color: #6B5B57;
+}
+
+.luxury-input:focus {
+  outline: none;
+  border-color: var(--color-burgundy);
+  background-color: #FFFDF9;
+  box-shadow: 0 0 0 2px rgba(196, 154, 85, 0.22);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F8F1E7;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 13, 43, 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #800D2B;
+}
+
+/* Fanned Jewellery Card Carousel Layout */
+.fan-layout {
+  height: 22rem;
+}
+
+.fan-card {
+  position: absolute;
+  width: 13.5rem;
+  height: 18.5rem;
+  border-radius: 0.9rem;
+  overflow: hidden;
+  border: 1px solid rgba(196, 154, 85, 0.55);
+  background: linear-gradient(168deg, #740B27 0%, #56061B 58%, #3A0312 100%);
+  box-shadow: 0 22px 44px -18px rgba(33, 8, 16, 0.58);
+  will-change: transform, opacity;
+  transform-origin: center center;
+}
+
+@media (min-width: 480px) {
+  .fan-layout {
+    height: 26rem;
+  }
+  .fan-card {
+    width: 15.5rem;
+    height: 21.5rem;
+  }
+}
+
+@media (min-width: 640px) {
+  .fan-layout {
+    height: 28rem;
+  }
+  .fan-card {
+    width: 17rem;
+    height: 23.5rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .fan-layout {
+    height: 34rem;
+  }
+  .fan-card {
+    width: 19rem;
+    height: 26.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .fan-layout {
+    height: 36rem;
+  }
+  .fan-card {
+    width: 20.5rem;
+    height: 28.5rem;
+  }
+}

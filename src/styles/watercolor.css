@@ -1,0 +1,45 @@
+.watercolor-layer {
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  user-select: none;
+}
+
+.watercolor-soft-edge {
+  -webkit-mask-image: radial-gradient(ellipse 92% 90% at 50% 50%, #000 62%, rgba(0, 0, 0, 0.65) 78%, transparent 100%);
+  mask-image: radial-gradient(ellipse 92% 90% at 50% 50%, #000 62%, rgba(0, 0, 0, 0.65) 78%, transparent 100%);
+}
+
+.watercolor-organic-reveal {
+  clip-path: circle(0% at 50% 50%);
+  will-change: clip-path, transform, opacity;
+}
+
+.watercolor-organic-reveal.is-revealed {
+  clip-path: circle(120% at 50% 50%);
+}
+
+.watercolor-splash-drift {
+  animation: watercolorFloat 16s ease-in-out infinite alternate;
+}
+
+.watercolor-splash-drift-slow {
+  animation: watercolorFloatSlow 22s ease-in-out infinite alternate;
+}
+
+@keyframes watercolorFloat {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(8px, -6px, 0) scale(1.03);
+  }
+}
+
+@keyframes watercolorFloatSlow {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  100% {
+    transform: translate3d(-10px, 6px, 0) rotate(1.5deg);
+  }
+}
