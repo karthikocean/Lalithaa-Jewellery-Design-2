@@ -3,6 +3,7 @@ import {
   FaceLandmarker,
   FilesetResolver,
   HandLandmarker,
+  type Category,
   type NormalizedLandmark,
 } from '@mediapipe/tasks-vision';
 import {
@@ -14,11 +15,23 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import type { DiamondCollectionProduct } from '../../data/diamondCollection';
+import {
+  METAL_CATALOG,
+  type DiamondCollectionProduct,
+  type MetalOption,
+} from '../../data/diamondCollection';
 import { prepareTryOnCutout, type TryOnPreparedAsset } from '../../utils/tryOnCutout';
+import {
+  analyzeRingFingerPose,
+  RingTryOn3DEngine,
+  smoothRingPose,
+  type RingFingerId,
+  type SmoothedRingPose,
+} from '../../utils/ringTryOn3D';
 
 interface MediaPipeTryOnStageProps {
   product: DiamondCollectionProduct;
+  selectedMetal?: MetalOption;
 }
 
 type InputSource = 'camera' | 'photo';
@@ -61,19 +74,35 @@ function isHandCategory(cat: DiamondCollectionProduct['category']): boolean {
   return cat === 'rings' || cat === 'bracelets' || cat === 'bangles' || cat === 'cuffs';
 }
 
-export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ product }) => {
+const FINGER_OPTIONS: { id: RingFingerId; label: string }[] = [
+  { id: 'ring', label: 'Ring Finger' },
+  { id: 'middle', label: 'Middle' },
+  { id: 'index', label: 'Index' },
+  { id: 'pinky', label: 'Pinky' },
+];
+
+export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({
+  product,
+  selectedMetal,
+}) => {
   const handMode = isHandCategory(product.category);
+  const ringModelUrl =
+    product.category === 'rings' ? product.modelUrl ?? product.tryOnModelUrl ?? null : null;
+  const use3DRing = Boolean(ringModelUrl);
+  const activeMetal = selectedMetal ?? METAL_CATALOG[product.defaultMetalId];
   const needsPairSplit = product.id === 'pearl-blossom-diamond-jhumkas';
   const needsVelvetStrip = product.id === 'royal-emerald-bridal-necklace';
 
   const [sourceMode, setSourceMode] = useState<InputSource>('camera');
   const [modelReady, setModelReady] = useState(false);
+  const [ring3DReady, setRing3DReady] = useState(!use3DRing);
   const [cameraActive, setCameraActive] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Initializing Google MediaPipe AI…');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showAdjust, setShowAdjust] = useState(true);
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
   const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
+  const [selectedFinger, setSelectedFinger] = useState<RingFingerId>('ring');
 
   // Manual fine-adjustment offsets stacked smoothly on top of AI auto-placement
   const [scaleAdj, setScaleAdj] = useState(1);
@@ -87,6 +116,7 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const spriteRef = useRef<TryOnPreparedAsset | null>(null);
+  const ringEngineRef = useRef<RingTryOn3DEngine | null>(null);
   const faceLandmarkerRef = useRef<FaceLandmarker | null>(null);
   const handLandmarkerRef = useRef<HandLandmarker | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -94,12 +124,19 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
 
   const smoothPrimaryRef = useRef<SmoothedTransform | null>(null);
   const smoothSecondaryRef = useRef<SmoothedTransform | null>(null);
+  const smoothRingRef = useRef<SmoothedRingPose | null>(null);
+  const lastHandDetectionRef = useRef<{
+    landmarks: NormalizedLandmark[];
+    worldLandmarks: NormalizedLandmark[];
+    handedness: Category[];
+  } | null>(null);
+  const lastFaceDetectionRef = useRef<NormalizedLandmark[] | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
   const runningModeRef = useRef<'VIDEO' | 'IMAGE'>('VIDEO');
 
-  // Keep latest sliders accessible inside animation loop without restarting detectors
-  const adjRef = useRef({ scaleAdj, offsetXAdj, offsetYAdj, angleAdjDeg });
-  adjRef.current = { scaleAdj, offsetXAdj, offsetYAdj, angleAdjDeg };
+  // Keep latest sliders & finger selection accessible inside animation loop without restarting detectors
+  const adjRef = useRef({ scaleAdj, offsetXAdj, offsetYAdj, angleAdjDeg, selectedFinger });
+  adjRef.current = { scaleAdj, offsetXAdj, offsetYAdj, angleAdjDeg, selectedFinger };
 
   const handleResetAdjustments = () => {
     setScaleAdj(1);
@@ -110,16 +147,75 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
 
   const tryOnSrc = product.tryOnImage ?? product.image;
 
-  // 1. Prepare transparent jewel sprite cutout whenever product changes
+  // 1a. Prepare 3D Ring Try-On Engine & GLB model when product is a ring
+  useEffect(() => {
+    if (!use3DRing || !ringModelUrl) {
+      setRing3DReady(true);
+      return;
+    }
+
+    let active = true;
+    setRing3DReady(false);
+    smoothRingRef.current = null;
+
+    if (!ringEngineRef.current) {
+      try {
+        ringEngineRef.current = new RingTryOn3DEngine();
+      } catch {
+        setRing3DReady(false);
+        return;
+      }
+    }
+
+    ringEngineRef.current
+      .loadModel(ringModelUrl, activeMetal.metalColor)
+      .then(() => {
+        if (active) setRing3DReady(true);
+      })
+      .catch(() => {
+        if (active) setRing3DReady(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeMetal.metalColor, ringModelUrl, use3DRing]);
+
+  // Dispose 3D ring engine cleanly on unmount
+  useEffect(() => {
+    return () => {
+      ringEngineRef.current?.dispose();
+      ringEngineRef.current = null;
+    };
+  }, []);
+
+  // Update 3D metal color live without reloading GLB
+  useEffect(() => {
+    if (use3DRing && ringEngineRef.current) {
+      ringEngineRef.current.setMetalColor(activeMetal.metalColor);
+    }
+  }, [activeMetal.metalColor, use3DRing]);
+
+  // 1b. Prepare transparent jewel sprite cutout for non-3D-ring categories
   useEffect(() => {
     let active = true;
     smoothPrimaryRef.current = null;
     smoothSecondaryRef.current = null;
+    smoothRingRef.current = null;
+    lastHandDetectionRef.current = null;
+    lastFaceDetectionRef.current = null;
     setScaleAdj(1);
     setOffsetXAdj(0);
     setOffsetYAdj(0);
     setAngleAdjDeg(0);
     setSnapshotUrl(null);
+
+    if (use3DRing) {
+      spriteRef.current = null;
+      return () => {
+        active = false;
+      };
+    }
 
     prepareTryOnCutout(tryOnSrc, {
       splitPair: needsPairSplit,
@@ -135,7 +231,7 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
     return () => {
       active = false;
     };
-  }, [needsPairSplit, needsVelvetStrip, tryOnSrc]);
+  }, [needsPairSplit, needsVelvetStrip, tryOnSrc, use3DRing]);
 
   // 2. Initialize Google MediaPipe FaceLandmarker or HandLandmarker
   useEffect(() => {
@@ -163,6 +259,9 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
               },
               runningMode: 'VIDEO',
               numHands: 1,
+              minHandDetectionConfidence: 0.55,
+              minHandPresenceConfidence: 0.55,
+              minTrackingConfidence: 0.55,
             });
           } catch {
             hand = await HandLandmarker.createFromOptions(vision, {
@@ -172,6 +271,9 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
               },
               runningMode: 'VIDEO',
               numHands: 1,
+              minHandDetectionConfidence: 0.55,
+              minHandPresenceConfidence: 0.55,
+              minTrackingConfidence: 0.55,
             });
           }
           if (disposed) {
@@ -237,7 +339,104 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
     };
   }, [handMode]);
 
-  // Draw helper given detected landmarks + frame dimensions
+  // Draw helper for 3D Ring Try-On with occlusion & visibility gating
+  const draw3DRingFromHand = useCallback(
+    (
+      ctx: CanvasRenderingContext2D,
+      W: number,
+      H: number,
+      hand: {
+        landmarks: NormalizedLandmark[];
+        worldLandmarks: NormalizedLandmark[];
+        handedness: Category[];
+      } | null,
+      mirrored: boolean,
+      advanceSmooth: boolean
+    ): { visible: boolean; status: string } => {
+      const engine = ringEngineRef.current;
+      if (!engine || !engine.isReady()) {
+        return { visible: false, status: 'Loading 3D ring model…' };
+      }
+      if (!hand) {
+        smoothRingRef.current = null;
+        return {
+          visible: false,
+          status: 'No hand detected — show your finger clearly to fit the 3D ring',
+        };
+      }
+
+      const {
+        scaleAdj: sAdj,
+        offsetXAdj: ox,
+        offsetYAdj: oy,
+        angleAdjDeg: aDeg,
+        selectedFinger: fingerId,
+      } = adjRef.current;
+
+      const pose = analyzeRingFingerPose({
+        landmarks: hand.landmarks,
+        worldLandmarks: hand.worldLandmarks,
+        handedness: hand.handedness,
+        frameWidth: W,
+        frameHeight: H,
+        mirrored,
+        fingerId,
+      });
+
+      if (!pose.visible) {
+        smoothRingRef.current = null;
+        const msg =
+          pose.reason === 'finger-out-of-frame'
+            ? 'Keep your entire finger inside the frame to fit the 3D ring'
+            : pose.reason === 'finger-occluded'
+              ? 'Finger hidden or folded tightly — open hand slightly to fit the 3D ring'
+              : 'Hold your hand steady in clear light to track the finger';
+        return { visible: false, status: msg };
+      }
+
+      const nextSmoothed = advanceSmooth
+        ? smoothRingPose(smoothRingRef.current, pose, 0.44)
+        : smoothRingRef.current ?? smoothRingPose(null, pose, 1);
+      smoothRingRef.current = nextSmoothed;
+
+      const webglCanvas = engine.render({
+        width: W,
+        height: H,
+        pose: nextSmoothed,
+        rawPose: pose,
+        adjustments: {
+          scaleAdj: sAdj,
+          offsetXAdj: ox,
+          offsetYAdj: oy,
+          angleAdjDeg: aDeg,
+        },
+      });
+
+      if (webglCanvas) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(28, 10, 8, 0.24)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
+        ctx.drawImage(webglCanvas, 0, 0, W, H);
+        ctx.restore();
+      }
+
+      const sideLabel =
+        pose.facingSide === 'back'
+          ? 'Back of Hand'
+          : pose.facingSide === 'palm'
+            ? 'Palm Side'
+            : 'Side Profile';
+      const foldNote = pose.isFolded ? ' • Folded Fit' : '';
+      return {
+        visible: true,
+        status: `3D Ring Fitted (${sideLabel}${foldNote}) • ${activeMetal.label}`,
+      };
+    },
+    [activeMetal.label]
+  );
+
+  // Draw helper given detected landmarks + frame dimensions (2D sprite items & fallback)
   const drawOverlayFromLandmarks = useCallback(
     (
       ctx: CanvasRenderingContext2D,
@@ -512,40 +711,76 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
         ctx.restore();
 
         const nowMs = performance.now();
-        if (video.currentTime !== lastVideoTimeRef.current) {
+        const isNewFrame = video.currentTime !== lastVideoTimeRef.current;
+
+        if (isNewFrame) {
           lastVideoTimeRef.current = video.currentTime;
           if (handMode && handLandmarkerRef.current) {
             const res = handLandmarkerRef.current.detectForVideo(video, nowMs);
             const handLms = res.landmarks?.[0] ?? null;
-            if (handLms) {
+            const worldLms = res.worldLandmarks?.[0] ?? null;
+            const handed = res.handednesses?.[0] ?? [];
+
+            if (handLms && worldLms) {
+              lastHandDetectionRef.current = {
+                landmarks: handLms,
+                worldLandmarks: worldLms,
+                handedness: handed,
+              };
+            } else {
+              lastHandDetectionRef.current = null;
+              smoothRingRef.current = null;
+              smoothPrimaryRef.current = null;
+            }
+
+            if (use3DRing) {
+              const out = draw3DRingFromHand(
+                ctx,
+                vw,
+                vh,
+                lastHandDetectionRef.current,
+                true,
+                true
+              );
+              setStatusMessage(out.status);
+            } else if (handLms) {
               setStatusMessage('Hand tracked • Auto-aligned to your silhouette');
               drawOverlayFromLandmarks(ctx, vw, vh, handLms, true);
             } else {
-              setStatusMessage(
-                product.category === 'rings'
-                  ? 'Show your hand cleanly to fit the ring automatically'
-                  : 'Hold your wrist in view for automatic sizing'
-              );
+              setStatusMessage('Hold your wrist in view for automatic sizing');
             }
           } else if (!handMode && faceLandmarkerRef.current) {
             const res = faceLandmarkerRef.current.detectForVideo(video, nowMs);
             const faceLms = res.faceLandmarks?.[0] ?? null;
+            lastFaceDetectionRef.current = faceLms;
             if (faceLms) {
               setStatusMessage('Face tracked • Auto-scaled & aligned in real time');
               drawOverlayFromLandmarks(ctx, vw, vh, faceLms, true);
             } else {
+              smoothPrimaryRef.current = null;
+              smoothSecondaryRef.current = null;
               setStatusMessage('Center your face & shoulders for automatic fit');
             }
           }
-        } else if (smoothPrimaryRef.current) {
-          // Redraw smoothed state between video frames
-          drawOverlayFromLandmarks(
-            ctx,
-            vw,
-            vh,
-            null,
-            true
-          );
+        } else {
+          // Redraw latest tracked state smoothly between camera frames without flicker
+          if (handMode) {
+            if (use3DRing) {
+              if (lastHandDetectionRef.current) {
+                draw3DRingFromHand(ctx, vw, vh, lastHandDetectionRef.current, true, false);
+              }
+            } else if (lastHandDetectionRef.current) {
+              drawOverlayFromLandmarks(
+                ctx,
+                vw,
+                vh,
+                lastHandDetectionRef.current.landmarks,
+                true
+              );
+            }
+          } else if (lastFaceDetectionRef.current) {
+            drawOverlayFromLandmarks(ctx, vw, vh, lastFaceDetectionRef.current, true);
+          }
         }
       }
 
@@ -557,9 +792,18 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
       active = false;
       cancelAnimationFrame(rafRef.current);
     };
-  }, [cameraActive, drawOverlayFromLandmarks, handMode, modelReady, product.category, sourceMode]);
+  }, [
+    cameraActive,
+    draw3DRingFromHand,
+    drawOverlayFromLandmarks,
+    handMode,
+    modelReady,
+    product.category,
+    sourceMode,
+    use3DRing,
+  ]);
 
-  // 5. Render Uploaded Photo with MediaPipe IMAGE detection whenever sliders or photo change
+  // 5. Render Uploaded Photo with MediaPipe IMAGE detection whenever sliders, metal, or photo change
   const renderUploadedPhoto = useCallback(async () => {
     const img = photoImgRef.current;
     const canvas = canvasRef.current;
@@ -587,11 +831,26 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
 
     smoothPrimaryRef.current = null;
     smoothSecondaryRef.current = null;
+    smoothRingRef.current = null;
 
     if (handMode && handLandmarkerRef.current) {
       const res = handLandmarkerRef.current.detect(img);
       const handLms = res.landmarks?.[0] ?? null;
-      if (handLms) {
+      const worldLms = res.worldLandmarks?.[0] ?? null;
+      const handed = res.handednesses?.[0] ?? [];
+
+      if (use3DRing) {
+        const handPayload =
+          handLms && worldLms
+            ? { landmarks: handLms, worldLandmarks: worldLms, handedness: handed }
+            : null;
+        const out = draw3DRingFromHand(ctx, W, H, handPayload, false, false);
+        setStatusMessage(
+          out.visible
+            ? `${out.status} • Use sliders below to fine-tune`
+            : out.status
+        );
+      } else if (handLms) {
         setStatusMessage('Hand landmarks detected • Use sliders below to fine-tune');
         drawOverlayFromLandmarks(ctx, W, H, handLms, false);
       } else {
@@ -607,19 +866,22 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
         setStatusMessage('No face detected in photo — try a front portrait photo');
       }
     }
-  }, [drawOverlayFromLandmarks, handMode, modelReady]);
+  }, [draw3DRingFromHand, drawOverlayFromLandmarks, handMode, modelReady, use3DRing]);
 
   useEffect(() => {
     if (sourceMode === 'photo' && uploadedPhotoUrl && modelReady) {
       void renderUploadedPhoto();
     }
   }, [
+    activeMetal.metalColor,
     angleAdjDeg,
     modelReady,
     offsetXAdj,
     offsetYAdj,
     renderUploadedPhoto,
+    ring3DReady,
     scaleAdj,
+    selectedFinger,
     sourceMode,
     uploadedPhotoUrl,
   ]);
@@ -760,21 +1022,51 @@ export const MediaPipeTryOnStage: React.FC<MediaPipeTryOnStageProps> = ({ produc
         )}
       </div>
 
-      {/* Live Fine-Adjust Controls Bar (Size, Up/Down, Left/Right, Rotation + Auto-Fit Reset) */}
+      {/* Live Fine-Adjust Controls Bar (Finger Picker, Size, Up/Down, Left/Right, Rotation + Auto-Fit Reset) */}
       {showAdjust && (
         <div className="border-t border-[#C9A46A]/35 bg-[#F6EFE2] px-4 py-3.5 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] uppercase tracking-[0.2em] text-[#740D2B] font-semibold">
-              Fine-Tune Fit (Auto-Adjusted by AI)
+              {use3DRing
+                ? '3D Ring Fit & Finger Controls'
+                : 'Fine-Tune Fit (Auto-Adjusted by AI)'}
             </span>
-            <button
-              type="button"
-              onClick={handleResetAdjustments}
-              className="inline-flex items-center gap-1 text-[11px] text-[#740D2B] hover:underline cursor-pointer"
-            >
-              <RotateCcw size={12} />
-              <span>Reset Auto-Fit</span>
-            </button>
+
+            <div className="flex items-center gap-2">
+              {use3DRing && (
+                <div className="flex items-center gap-1">
+                  {FINGER_OPTIONS.map((f) => {
+                    const active = selectedFinger === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          smoothRingRef.current = null;
+                          setSelectedFinger(f.id);
+                        }}
+                        className={`px-2 py-0.5 text-[10px] uppercase tracking-wider border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#740D2B] text-[#FAF5EB] border-[#740D2B]'
+                            : 'bg-[#FAF5EB] text-[#490619] border-[#C9A46A]/55 hover:border-[#740D2B]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleResetAdjustments}
+                className="inline-flex items-center gap-1 text-[11px] text-[#740D2B] hover:underline cursor-pointer"
+              >
+                <RotateCcw size={12} />
+                <span>Reset Auto-Fit</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px] text-[#490619]">

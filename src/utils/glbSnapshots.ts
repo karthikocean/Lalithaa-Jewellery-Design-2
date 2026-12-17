@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { GalleryAnglePreset } from '../data/diamondCollection';
+import {
+  createEnhancedTexturedJewelMaterial,
+  createJewelleryMaterialSet,
+} from './jewelleryMaterials';
 
 export type SnapshotMap = Partial<Record<GalleryAnglePreset, string>>;
 
@@ -84,15 +88,15 @@ async function generateAllAngles(
   scene.background = new THREE.Color('#FAF5EB');
   scene.environment = envTex;
 
-  const keyLight = new THREE.DirectionalLight('#fff8ed', 2.2);
+  const keyLight = new THREE.DirectionalLight('#fff8ed', 2.45);
   keyLight.position.set(4, 6, 5);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight('#f4dfc0', 1.25);
+  const rimLight = new THREE.DirectionalLight('#f4dfc0', 1.55);
   rimLight.position.set(-4, 2.5, -4);
   scene.add(rimLight);
 
-  const ambient = new THREE.AmbientLight('#ffffff', 0.55);
+  const ambient = new THREE.AmbientLight('#ffffff', 0.4);
   scene.add(ambient);
 
   const loader = new GLTFLoader();
@@ -107,46 +111,8 @@ async function generateAllAngles(
   root.position.sub(center);
   root.scale.setScalar(normScale);
 
-  const diamondMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#ffffff'),
-    metalness: 0.0,
-    roughness: 0.02,
-    transmission: 0.9,
-    ior: 2.417,
-    thickness: 0.5,
-    reflectivity: 1.0,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
-    envMapIntensity: 2.6,
-  });
-
-  const emeraldMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#0c7b48'),
-    metalness: 0.0,
-    roughness: 0.05,
-    transmission: 0.78,
-    ior: 1.58,
-    thickness: 0.45,
-    envMapIntensity: 2.1,
-  });
-
-  const pearlMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#fbf4e9'),
-    metalness: 0.05,
-    roughness: 0.16,
-    clearcoat: 0.85,
-    iridescence: 0.6,
-    envMapIntensity: 1.4,
-  });
-
-  const metalMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(metalColor),
-    metalness: 1.0,
-    roughness: 0.14,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.1,
-    envMapIntensity: 1.85,
-  });
+  const materialSet = createJewelleryMaterialSet(metalColor, false);
+  const texturedMaterials: THREE.Material[] = [];
 
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
@@ -156,10 +122,11 @@ async function generateAllAngles(
         origMat && 'map' in origMat && (origMat as THREE.MeshStandardMaterial).map
       );
       if (hasTexture && origMat) {
-        if ('envMapIntensity' in origMat) {
-          (origMat as THREE.MeshStandardMaterial).envMapIntensity = 1.65;
-        }
-        origMat.needsUpdate = true;
+        const enhanced = createEnhancedTexturedJewelMaterial(origMat, metalColor, {
+          envMapIntensity: 2.25,
+        });
+        texturedMaterials.push(enhanced);
+        mesh.material = enhanced;
         return;
       }
 
@@ -170,13 +137,13 @@ async function generateAllAngles(
       const lower = `${mesh.name} ${matName}`.toLowerCase();
 
       if (lower.includes('emerald')) {
-        mesh.material = emeraldMat;
+        mesh.material = materialSet.emerald;
       } else if (lower.includes('pearl')) {
-        mesh.material = pearlMat;
+        mesh.material = materialSet.pearl;
       } else if (lower.includes('diamond') || lower.includes('gem')) {
-        mesh.material = diamondMat;
+        mesh.material = materialSet.diamond;
       } else {
-        mesh.material = metalMat;
+        mesh.material = materialSet.metal;
       }
     }
   });
@@ -194,10 +161,8 @@ async function generateAllAngles(
     snapshots[preset] = renderer.domElement.toDataURL('image/webp', 0.9);
   });
 
-  diamondMat.dispose();
-  emeraldMat.dispose();
-  pearlMat.dispose();
-  metalMat.dispose();
+  materialSet.dispose();
+  texturedMaterials.forEach((m) => m.dispose());
   envTex.dispose();
   pmrem.dispose();
   renderer.dispose();
